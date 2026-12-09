@@ -33,10 +33,14 @@ function detect (input) {
 }
 
 async function fromNetease (id) {
-  const d = await netease.api('/api/v6/playlist/detail?id=' + id + '&n=500')
+  /* 单次详情接口的上限是 n=1000；再多的部分网易云需要登录态才能翻，这里不硬来，
+     但也不再自作主张截断到 300 —— 之前就是这一刀把大歌单砍成 300 首的。 */
+  const MAX = 3000
+  const d = await netease.api('/api/v6/playlist/detail?id=' + id + '&n=1000')
   const pl = d && d.playlist
   if (!pl) throw new Error('网易云歌单不存在或不可访问')
-  const ids = (pl.trackIds || []).map((x) => x.id).slice(0, 300)
+  const total = Number(pl.trackCount) || 0
+  const ids = (pl.trackIds || []).map((x) => x.id).slice(0, MAX)
   const songs = []
   const missing = []
   for (let i = 0; i < ids.length; i += 100) {
@@ -50,11 +54,15 @@ async function fromNetease (id) {
       songs.push(netease.mapSong(song))
     }
   }
+  const got = songs.length + missing.length
   return {
     platform: 'wy',
     name: pl.name,
     cover: pl.coverImgUrl || '',
     songs,
+    total,
+    /* 接口本身没给全（网易云大歌单需要登录）时明确告知，别让用户以为丢了歌 */
+    truncated: total > got,
     skipped: missing.length,
     skippedIds: missing.slice(0, 30),
   }
@@ -75,7 +83,8 @@ async function fromQQ (disstid) {
   })
   const cd = body && body.cdlist && body.cdlist[0]
   if (!cd) throw new Error('QQ 歌单需要登录才能读取：请到「设置 → QQ 音乐 Cookie」粘贴浏览器里的 Cookie 后重试')
-  const list = (cd.songlist || []).slice(0, 300).map((s) => qq.mapSong({
+  /* 不再截断到 300 —— 这个接口本身就返回整份 songlist */
+  const list = (cd.songlist || []).map((s) => qq.mapSong({
     songmid: s.songmid,
     songid: s.songid,
     songname: s.songname,
@@ -85,8 +94,16 @@ async function fromQQ (disstid) {
     albumid: s.albumid,
     singer: s.singer,
     pay: s.pay,
-  }))
-  return { platform: 'tx', name: cd.dissname || 'QQ 歌单', cover: cd.logo || '', songs: list }
+  })).filter(Boolean)
+  const total = Number(cd.total_song_num) || list.length
+  return {
+    platform: 'tx',
+    name: cd.dissname || 'QQ 歌单',
+    cover: cd.logo || '',
+    songs: list,
+    total,
+    truncated: total > list.length,
+  }
 }
 
 async function fromKugou (specialid) {
@@ -132,17 +149,36 @@ async function fromKugou (specialid) {
       if (m) name = m[1].replace(/\s*[-_|].*$/, '').trim() || name
     } catch (e) {}
   }
-  const body = await new Promise((resolve, reject) => {
-    const { request } = require('./lx-engine.js')
-    request('https://mobilecdn.kugou.com/api/v3/special/song?specialid=' + specialid + '&page=1&pagesize=100&format=json',
-      { headers: api.HEADERS, insecure: true, timeout: 20000 }, (err, resp) => {
-        if (err) return reject(new Error('酷狗歌单接口失败: ' + err.message))
-        resolve(resp.body)
+  /* 老接口（非 gcid）：原来只取第 1 页 100 首再截到 300，等于把歌单砍掉大半。
+     现在按 total 翻页取全。 */
+  const PAGE = 100
+  const MAX_PAGES = 30
+  const all = []
+  let total = 0
+  for (let page = 1; page <= MAX_PAGES; page++) {
+    let body = null
+    try {
+      body = await new Promise((resolve, reject) => {
+        request('https://mobilecdn.kugou.com/api/v3/special/song?specialid=' + specialid +
+          '&page=' + page + '&pagesize=' + PAGE + '&format=json',
+        { headers: api.HEADERS, insecure: true, timeout: 20000 }, (err, resp) => {
+          if (err) return reject(new Error('酷狗歌单接口失败: ' + err.message))
+          resolve(resp.body)
+        })
       })
-  })
-  const info = (body && body.data && body.data.info) || []
-  if (!info.length) throw new Error('酷狗歌单为空或不可访问')
-  const songs = info.slice(0, 300).map((x) => {
+    } catch (e) {
+      if (page === 1) throw e
+      break
+    }
+    const info = (body && body.data && body.data.info) || []
+    if (!info.length) break
+    if (!total) total = Number(body && body.data && body.data.total) || 0
+    for (const x of info) all.push(x)
+    if (total && all.length >= total) break
+    if (info.length < PAGE) break
+  }
+  if (!all.length) throw new Error('酷狗歌单为空或不可访问')
+  const songs = all.map((x) => {
     /* 新接口只给 filename（"歌手 - 歌名"）和 remark，没有 songname/singername */
     const fileName = String(x.filename || '').trim()
     const remark = String(x.remark || '').trim()
@@ -166,7 +202,7 @@ async function fromKugou (specialid) {
       feetype: x.feetype,
     })
   })
-  return { platform: 'kg', name, cover: '', songs }
+  return { platform: 'kg', name, cover: '', songs, total, truncated: !!total && total > songs.length }
 }
 
 async function importPlaylist (input) {

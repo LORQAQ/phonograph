@@ -112,8 +112,12 @@ function mapSong (s) {
 
 async function search (keyword, page = 1, limit = 30) {
   return cached('qq:search:' + keyword + ':' + page + ':' + limit, 5 * 60e3, async () => {
-    const url = 'https://c.y.qq.com/soso/fcgi-bin/search_for_qq_cp?w=' + encodeURIComponent(keyword) +
-      '&p=' + page + '&n=' + limit + '&format=json&platform=yqq&needNewCode=0&catZhida=1&remoteplace=txt.yqq.song'
+    const url = 'https://c.y.qq.com/soso/fcgi-bin/search_cp?ct=24&qqmusic_ver=1298&new_json=1' +
+      '&remoteplace=txt.yqq.song&t=0&aggr=1&cr=1&catZhida=1&lossless=0&flag_qc=0' +
+      '&p=' + page + '&n=' + limit +
+      '&w=' + encodeURIComponent(keyword) + '&format=json&platform=yqq&needNewCode=0'
+    /* 老的 search_for_qq_cp / client_search_cp 已被 QQ 关掉（HTTP 500、空响应），
+       换成 soso/fcgi-bin/search_cp —— 返回结构一样是 data.song.list。 */
     const body = await api(url)
     const song = body && body.data && body.data.song
     const list = (song && song.list) || []

@@ -102,7 +102,7 @@
         durationText: msToText(t.dt || t.duration || 0),
         cover: (t.al && t.al.picUrl) || (t.album && t.album.picUrl) || '',
       }))
-      return { platform, name: pl.name || '网易云歌单', songs, skipped: 0 }
+      return { platform, name: pl.name || '网易云歌单', songs, total: (Number(pl.trackCount) || songs.length), truncated: (Number(pl.trackCount) || songs.length) > songs.length, skipped: 0 }
     }
 
     if (platform === 'tx') {
@@ -124,7 +124,7 @@
         durationText: msToText(t.interval ? t.interval * 1000 : 0),
         cover: t.albummid ? ('https://y.gtimg.cn/music/photo_new/T002R300x300M000' + t.albummid + '.jpg') : '',
       }))
-      return { platform, name: cd.dissname || 'QQ歌单', songs, skipped: 0 }
+      return { platform, name: cd.dissname || 'QQ歌单', songs, total: (Number(cd.total_song_num) || songs.length), truncated: (Number(cd.total_song_num) || songs.length) > songs.length, skipped: 0 }
     }
 
     if (platform === 'kg') {
