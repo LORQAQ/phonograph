@@ -937,7 +937,7 @@ async function mobileApi (path, opts = {}) {
 
   let scriptsLoading = null
   /* 只加载实际会用到的几个音源，避免 50+ 个混淆脚本把手机内存撑爆 */
-  const KEEP = ['dujia6', 'kxh', 'yuxi', 'changqing2', 'freelisten', 'fish']
+  const KEEP = ['qixian', 'lxsource', 'kxh', 'fish', 'stellarwave', 'freelisten']
   function pickSources () {
     const all = window.LX_SOURCES || []
     const picked = all.filter((s) => KEEP.includes(s.id))
